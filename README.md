@@ -35,6 +35,6 @@ npm run build   # production build in dist/
 
 ## Credits
 
-Sound effects: [SFX Kit by Wyzowl](https://github.com/wyzowl/sfx-kit), CC0 1.0 (public domain, no attribution required), taken from the `@fastmotion/sfx` package and mixed, trimmed and level-matched for this game (`public/sfx/`).
+Sound effects: twelve clips from [SFX Kit by Wyzowl](https://github.com/wyzowl/sfx-kit), CC0 1.0 (public domain, no attribution required), installed from the `@fastmotion/sfx` npm package and copied into `public/sfx/` at build time (`scripts/copy-sfx.mjs`). `src/sound.ts` layers, times, filters and level-matches them live in Web Audio (e.g. the win cue stacks a guard click, a blade whoosh, a steel hit, a heavy impact and a sub boom, timed to the hit-stop, slash and impact frames).
 
 Built by Milan Atmoredjo.
