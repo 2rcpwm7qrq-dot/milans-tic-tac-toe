@@ -1,19 +1,42 @@
+import { useId, type ReactNode } from 'react';
 import type { Player } from '../game';
+import { INK_IMG, PATHS } from '../ink';
 
-/** Shared SVG defs: an ink-bleed filter that roughens every brush stroke. */
-export function InkDefs() {
+type Layer = { img: string; path?: string; width?: number; cls: string };
+
+/**
+ * One mark = a few pre-baked ink images. While a mark is being drawn, each
+ * image sits under a mask whose stroke draws on, so the brush still runs
+ * along its path; once drawn, the images show as they are.
+ */
+function InkMark({ kind, animate, layers, children }: { kind: string; animate: boolean; layers: Layer[]; children?: ReactNode }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
-    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false">
-      <defs>
-        <filter id="ink" x="-20%" y="-20%" width="140%" height="140%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="5" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-        <filter id="ink-soft" x="-20%" y="-20%" width="140%" height="140%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.5" numOctaves="2" seed="3" result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-      </defs>
+    <svg className={`mark ${kind} ${animate ? 'draw' : ''}`} viewBox="0 0 100 100" aria-hidden="true">
+      {animate && (
+        <defs>
+          {layers.map((l, i) =>
+            l.path ? (
+              <mask key={i} id={`${uid}m${i}`} maskUnits="userSpaceOnUse" x="-20" y="-20" width="140" height="140">
+                <path className={`stroke ${l.cls}`} pathLength={1} d={l.path} fill="none" stroke="#fff" strokeWidth={(l.width ?? 14) + 14} strokeLinecap="round" />
+              </mask>
+            ) : null,
+          )}
+        </defs>
+      )}
+      {layers.map((l, i) => (
+        <image
+          key={i}
+          className={l.path ? 'ink' : l.cls}
+          href={l.img}
+          x="-20"
+          y="-20"
+          width="140"
+          height="140"
+          mask={animate && l.path ? `url(#${uid}m${i})` : undefined}
+        />
+      ))}
+      {children}
     </svg>
   );
 }
@@ -21,59 +44,31 @@ export function InkDefs() {
 /** AKA: a red ensō, the single-stroke Zen circle, left open at the top right, with a flick of ink where the brush lifted. */
 export function AkaMark({ animate = true }: { animate?: boolean }) {
   return (
-    <svg className={`mark aka ${animate ? 'draw' : ''}`} viewBox="0 0 100 100" aria-hidden="true">
-      <g filter="url(#ink)">
-        <path
-          className="stroke s1"
-          pathLength={1}
-          d="M58 15 C31 11 12 31 15 56 C18 81 46 91 67 82 C86 73 90 50 82 35"
-          fill="none"
-          stroke="var(--red)"
-          strokeWidth="14"
-          strokeLinecap="round"
-        />
-        <path
-          className="stroke s2"
-          pathLength={1}
-          d="M27 36 C22 47 23 60 30 69"
-          fill="none"
-          stroke="var(--red)"
-          strokeWidth="5"
-          strokeLinecap="round"
-          opacity="0.55"
-        />
-      </g>
-      <circle className="sun" cx="84" cy="24" r="4.5" fill="var(--red)" filter="url(#ink-soft)" />
-    </svg>
+    <InkMark
+      kind="aka"
+      animate={animate}
+      layers={[
+        { img: INK_IMG.aka1, path: PATHS.aka1, width: 14, cls: 's1' },
+        { img: INK_IMG.aka2, path: PATHS.aka2, width: 5, cls: 's2' },
+        { img: INK_IMG.akaSun, cls: 'sun' },
+      ]}
+    />
   );
 }
 
 /** KURO: two crossed black brush cuts, drawn one after the other. */
 export function KuroMark({ animate = true }: { animate?: boolean }) {
   return (
-    <svg className={`mark kuro ${animate ? 'draw' : ''}`} viewBox="0 0 100 100" aria-hidden="true">
-      <g filter="url(#ink)">
-        <path
-          className="stroke s1"
-          pathLength={1}
-          d="M18 16 C40 36 60 58 84 86"
-          fill="none"
-          stroke="var(--ink)"
-          strokeWidth="14"
-          strokeLinecap="round"
-        />
-        <path
-          className="stroke s2"
-          pathLength={1}
-          d="M84 14 C62 38 40 60 15 84"
-          fill="none"
-          stroke="var(--ink)"
-          strokeWidth="12"
-          strokeLinecap="round"
-        />
-      </g>
+    <InkMark
+      kind="kuro"
+      animate={animate}
+      layers={[
+        { img: INK_IMG.kuro1, path: PATHS.kuro1, width: 14, cls: 's1' },
+        { img: INK_IMG.kuro2, path: PATHS.kuro2, width: 12, cls: 's2' },
+      ]}
+    >
       <path className="glint" d="M30 26 L70 74" stroke="var(--paper)" strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
-    </svg>
+    </InkMark>
   );
 }
 

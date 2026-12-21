@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { emptyBoard, evaluate, other, place, type Board, type Outcome, type Player } from './game';
-import { InkDefs, Mark } from './components/Marks';
+import { Mark } from './components/Marks';
+import { GRID_H, GRID_V } from './ink';
+
+const GRID_STYLE = { '--grid-v': `url("${GRID_V}")`, '--grid-h': `url("${GRID_H}")` } as CSSProperties;
 import { Sliced } from './components/Sliced';
 import { Katana } from './components/Katana';
 import { setSoundEnabled, sfxDraw, sfxPlace, sfxSheath, sfxWin, unlockAudio } from './sound';
@@ -289,6 +292,7 @@ export default function App() {
     phase === 'hitstop' ? 'is-hitstop' : '',
     phase === 'impact' && !calm ? 'is-shaking' : '',
     frame ? `frame-${frame}` : '',
+    phase === 'hitstop' || phase === 'slash' || phase === 'impact' ? 'fx' : '',
   ].join(' ');
 
   /** The whole page. Drawn twice after a win: once per half of the cut screen. */
@@ -341,7 +345,7 @@ export default function App() {
           <div className="axis rows micro" aria-hidden="true">{[1, 2, 3].map((r) => <span key={r}>{r}</span>)}</div>
           <span className="crop tl" aria-hidden="true" /><span className="crop tr" aria-hidden="true" />
           <span className="crop bl" aria-hidden="true" /><span className="crop br" aria-hidden="true" />
-          <div className="board-wrap">
+          <div className="board-wrap" style={GRID_STYLE}>
             <div className="board" role={ghost ? undefined : 'grid'} aria-label={ghost ? undefined : 'Board, 3 by 3'}>
               {[0, 1, 2].map((r) => (
                 <div role={ghost ? undefined : 'row'} key={r} className="row">
@@ -429,9 +433,20 @@ export default function App() {
     );
   };
 
+  // The page itself only changes with the game state. The win's own beats (blade, impact
+  // frames, the split) re-render nothing inside it, which keeps those frames cheap on phones.
+  const playing = phase === 'play';
+  const resulted = phase === 'result';
+  const stageDeps = [board, turn, playing, resulted, outcome, hit, resulted ? cutAngle : 0, calm, prefs, scores, round, moves, starter];
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const mainStage = useMemo(() => stage(false), stageDeps);
+  // The second copy for the cut is built during the hit-stop freeze, before it is shown.
+  const ghostReady = Boolean(winner) && !calm && !playing;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const ghostStage = useMemo(() => (ghostReady ? stage(true) : null), [ghostReady, ...stageDeps]);
+
   return (
     <div className={`app turn-${turn.toLowerCase()} ${calm ? 'calm' : ''}`}>
-      <InkDefs />
       <div className="grain" aria-hidden="true" />
       <div className="rule left" aria-hidden="true"><span className="kanji">三目並べ</span><span className="micro">— 01</span></div>
       <div className="rule right micro" aria-hidden="true">ONE CUT · ONE VICTOR · FIG. 01</div>
@@ -441,15 +456,15 @@ export default function App() {
           className={`stage ${split ? 'cut-half half-a' : ''}`}
           style={split ? ({ clipPath: split.a, '--t': split.ta, transformOrigin: split.origin } as CSSProperties) : undefined}
         >
-          {stage(false)}
+          {mainStage}
         </main>
-        {split && (
+        {ghostStage && (
           <div
-            className="stage cut-half half-b ghost"
+            className={`stage ghost ${split ? 'cut-half half-b' : 'ghost-wait'}`}
             aria-hidden="true"
-            style={{ clipPath: split.b, '--t': split.tb, transformOrigin: split.origin } as CSSProperties}
+            style={split ? ({ clipPath: split.b, '--t': split.tb, transformOrigin: split.origin } as CSSProperties) : undefined}
           >
-            {stage(true)}
+            {ghostStage}
           </div>
         )}
       </div>
