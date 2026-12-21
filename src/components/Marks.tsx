@@ -18,7 +18,7 @@ export function InkDefs() {
   );
 }
 
-/** AKA: a red ensō, the single-stroke Zen circle, left open at the top. */
+/** AKA: a red ensō, the single-stroke Zen circle, left open at the top right, with a flick of ink where the brush lifted. */
 export function AkaMark({ animate = true }: { animate?: boolean }) {
   return (
     <svg className={`mark aka ${animate ? 'draw' : ''}`} viewBox="0 0 100 100" aria-hidden="true">
@@ -26,16 +26,16 @@ export function AkaMark({ animate = true }: { animate?: boolean }) {
         <path
           className="stroke s1"
           pathLength={1}
-          d="M62 16 C34 10 13 30 16 55 C19 80 46 90 66 82 C86 74 90 48 80 32 C76 25 70 21 63 19"
+          d="M58 15 C31 11 12 31 15 56 C18 81 46 91 67 82 C86 73 90 50 82 35"
           fill="none"
           stroke="var(--red)"
-          strokeWidth="13"
+          strokeWidth="14"
           strokeLinecap="round"
         />
         <path
           className="stroke s2"
           pathLength={1}
-          d="M30 30 C24 40 24 56 31 66"
+          d="M27 36 C22 47 23 60 30 69"
           fill="none"
           stroke="var(--red)"
           strokeWidth="5"
@@ -43,7 +43,7 @@ export function AkaMark({ animate = true }: { animate?: boolean }) {
           opacity="0.55"
         />
       </g>
-      <circle className="sun" cx="50" cy="50" r="9" fill="var(--red)" filter="url(#ink-soft)" />
+      <circle className="sun" cx="84" cy="24" r="4.5" fill="var(--red)" filter="url(#ink-soft)" />
     </svg>
   );
 }

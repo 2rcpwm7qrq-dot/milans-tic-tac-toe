@@ -5,7 +5,7 @@
   --display: 'Shojumaru', 'Impact', serif;
   --cond: 'Anton', 'Impact', 'Arial Narrow', sans-serif;
   --brush: 'Yuji Boku', 'Hiragino Mincho ProN', 'Yu Mincho', serif;
-  --board: min(88vw, 50vh, 460px);
+  --board: min(88vw, 46vh, 440px);
   color-scheme: light;
 }
 
@@ -50,7 +50,7 @@ button { font: inherit; color: inherit; }
   position: relative; z-index: 1;
   max-width: 600px; margin: 0 auto;
   padding: max(14px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
-  display: flex; flex-direction: column; align-items: center; gap: clamp(10px, 2.2vh, 18px);
+  display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.8vh, 16px);
 }
 .stage.frame-dark { filter: grayscale(1) contrast(9) invert(1); }
 .stage.frame-light { filter: grayscale(1) contrast(9); }
@@ -64,7 +64,7 @@ button { font: inherit; color: inherit; }
   right: -14%; top: 2%; border-radius: 50%; background: var(--red);
   animation: sun-rise 900ms cubic-bezier(.2, .8, .2, 1) both;
 }
-.logo { font-family: var(--display); font-size: clamp(58px, 17vw, 116px); letter-spacing: 0.06em; color: var(--ink); }
+.logo { font-family: var(--display); font-size: clamp(52px, min(17vw, 11.5vh), 112px); letter-spacing: 0.06em; color: var(--ink); }
 .subtitle {
   margin: 4px 0 0; display: flex; gap: 12px; align-items: center; justify-content: center;
   font-size: clamp(12px, 3.2vw, 15px); letter-spacing: 0.42em;
@@ -83,7 +83,7 @@ button { font: inherit; color: inherit; }
 .sliced-cut { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .sliced-cut line {
   stroke: var(--red); stroke-width: 3px; stroke-linecap: square;
-  stroke-dasharray: 200; stroke-dashoffset: 200; animation: cut-in 220ms 120ms ease-in forwards;
+  stroke-dasharray: 4000; stroke-dashoffset: 4000; animation: cut-in 220ms 120ms ease-in forwards;
 }
 @keyframes slide-cut {
   from { transform: none; }
@@ -168,8 +168,19 @@ button { font: inherit; color: inherit; }
 }
 .cell[aria-disabled='false']:hover::before { opacity: 0.08; transform: skewX(-12deg) scale(1); }
 .cell:focus-visible::after {
-  content: ''; position: absolute; inset: 9%; border: 3px solid var(--red);
-  clip-path: polygon(0 0, 30% 0, 30% 6px, 6px 6px, 6px 30%, 0 30%, 0 0, 100% 0, 100% 30%, calc(100% - 6px) 30%, calc(100% - 6px) 6px, 70% 6px, 70% 0, 100% 0, 100% 100%, 70% 100%, 70% calc(100% - 6px), calc(100% - 6px) calc(100% - 6px), calc(100% - 6px) 70%, 100% 70%, 100% 100%, 0 100%, 0 70%, 6px 70%, 6px calc(100% - 6px), 30% calc(100% - 6px), 30% 100%, 0 100%);
+  /* four brush-corner brackets */
+  content: ''; position: absolute; inset: 8%; pointer-events: none;
+  --c: var(--red); --l: 22%; --w: 4px;
+  background:
+    linear-gradient(var(--c), var(--c)) 0 0 / var(--l) var(--w),
+    linear-gradient(var(--c), var(--c)) 0 0 / var(--w) var(--l),
+    linear-gradient(var(--c), var(--c)) 100% 0 / var(--l) var(--w),
+    linear-gradient(var(--c), var(--c)) 100% 0 / var(--w) var(--l),
+    linear-gradient(var(--c), var(--c)) 0 100% / var(--l) var(--w),
+    linear-gradient(var(--c), var(--c)) 0 100% / var(--w) var(--l),
+    linear-gradient(var(--c), var(--c)) 100% 100% / var(--l) var(--w),
+    linear-gradient(var(--c), var(--c)) 100% 100% / var(--w) var(--l);
+  background-repeat: no-repeat;
 }
 .cell-num { position: absolute; left: 12%; top: 9%; font-size: 11px; letter-spacing: 0.1em; opacity: 0.22; }
 .cell.taken .cell-num { opacity: 0; }
@@ -179,7 +190,7 @@ button { font: inherit; color: inherit; }
 .mark.draw { animation: stamp 280ms cubic-bezier(.2, 1.7, .4, 1) both; }
 .mark.draw .stroke { stroke-dasharray: 1; stroke-dashoffset: 1; animation: ink-draw 200ms cubic-bezier(.7, 0, .2, 1) forwards; }
 .mark.draw .s2 { animation-delay: 120ms; }
-.mark.draw .sun { transform-origin: 50px 50px; animation: pop 260ms 170ms cubic-bezier(.2, 1.8, .4, 1) both; }
+.mark.draw .sun { transform-origin: 84px 24px; animation: pop 260ms 170ms cubic-bezier(.2, 1.8, .4, 1) both; }
 .mark.draw .glint { stroke-dasharray: 80; stroke-dashoffset: 80; animation: glint 380ms 260ms ease-out forwards; }
 @keyframes stamp { from { transform: scale(1.4) rotate(-6deg); } }
 @keyframes ink-draw { to { stroke-dashoffset: 0; } }
@@ -210,7 +221,6 @@ button { font: inherit; color: inherit; }
 
 /* the cut: winning marks fall apart along the blade's path */
 .cell.in-line { cursor: default; }
-.cell.cut::before { opacity: 0.1; transform: skewX(-12deg) scale(1); }
 .halves { position: absolute; inset: 0; pointer-events: none; }
 .half { position: absolute; inset: -25%; transform: rotate(var(--cut)); }
 .half.one { clip-path: inset(0 0 50% 0); animation: split-one 900ms cubic-bezier(.16, 1, .3, 1) forwards; }

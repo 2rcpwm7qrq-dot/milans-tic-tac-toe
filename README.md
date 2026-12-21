@@ -14,6 +14,7 @@ A two-player tic-tac-toe duel styled like a samurai anime fight, in three colour
 - A full board with no line gets its own screen: both blades are sheathed.
 - **Scoreboard** for AKA wins, KURO wins and draws (kept in `localStorage`), plus **New Game** and **Reset Score**.
 - The starting player alternates every round.
+- Add `?slow=8` to the address to watch the whole cut in slow motion.
 - Synthesized sound (Web Audio, no files): wood "thock" on a strike, a blade "shing", an impact boom and a gong for a draw.
 
 ## Accessibility

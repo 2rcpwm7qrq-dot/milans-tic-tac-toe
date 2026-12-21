@@ -19,6 +19,16 @@ const SCORE_KEY = 'issen.scores.v1';
 const PREF_KEY = 'issen.prefs.v1';
 const IMPACT: Frame[] = ['dark', 'light', 'dark', 'red'];
 
+/** ?slow=8 plays every effect 8x slower, to admire the cut frame by frame. */
+const SLOW = Math.min(20, Math.max(1, Number(new URLSearchParams(window.location.search).get('slow')) || 1));
+if (SLOW > 1 && typeof document.getAnimations === 'function') {
+  const tick = () => {
+    document.getAnimations().forEach((a) => { if (a.playbackRate !== 1 / SLOW) a.playbackRate = 1 / SLOW; });
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 const loadScores = (): Scores => {
   try {
     const s = JSON.parse(localStorage.getItem(SCORE_KEY) || '');
@@ -71,7 +81,7 @@ export default function App() {
   const newGameBtn = useRef<HTMLButtonElement | null>(null);
 
   const later = (ms: number, fn: () => void) => {
-    timers.current.push(window.setTimeout(fn, ms));
+    timers.current.push(window.setTimeout(fn, ms * SLOW));
   };
   const clearTimers = () => {
     timers.current.forEach(clearTimeout);
@@ -239,7 +249,7 @@ export default function App() {
         <header className="title">
           <div className="sun-disc" aria-hidden="true" />
           <h1 className="visually-hidden">Issen — Samurai Tic-Tac-Toe</h1>
-          <Sliced text="ISSEN" className="logo" shift={0.08} tilt={14} />
+          <Sliced text="ISSEN" className="logo" shift={0.11} tilt={14} />
           <p className="subtitle">
             <span className="kanji">一閃</span>
             <span>SAMURAI TIC · TAC · TOE</span>
