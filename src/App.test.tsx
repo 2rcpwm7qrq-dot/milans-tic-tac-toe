@@ -19,7 +19,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('ISSEN tic-tac-toe', () => {
+describe('tic-tac-toe', () => {
   it('lets two players take turns and ignores taken squares', () => {
     expect(status()).toContain('AKA');
     play(0);
@@ -48,7 +48,7 @@ describe('ISSEN tic-tac-toe', () => {
       expect(status()).toContain(`${winner} WINS`);
       expect(screen.getByTestId('banner').textContent).toContain('WINS');
       akaWins++;
-      expect(score('aka')).toBe(String(akaWins));
+      expect(score('aka')).toBe(String(akaWins).padStart(2, '0'));
       // no more moves after a win
       const empty = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((i) => !cell(i).dataset.mark);
       if (empty !== undefined) { play(empty); expect(cell(empty).dataset.mark).toBe(''); }
@@ -63,19 +63,19 @@ describe('ISSEN tic-tac-toe', () => {
     settle();
     expect(status()).toContain('DRAW');
     expect(screen.getByTestId('banner').textContent).toContain('DRAW');
-    expect(score('draw')).toBe('1');
-    expect(score('aka')).toBe('0');
-    expect(score('kuro')).toBe('0');
+    expect(score('draw')).toBe('01');
+    expect(score('aka')).toBe('00');
+    expect(score('kuro')).toBe('00');
   });
 
   it('New Game clears the board, keeps the score and alternates the opener', () => {
     play(0, 3, 1, 4, 2);
     settle();
-    expect(score('aka')).toBe('1');
+    expect(score('aka')).toBe('01');
     fireEvent.click(screen.getByTestId('new-game'));
     expect(screen.queryByTestId('banner')).toBeNull();
     expect([0, 1, 2, 3, 4, 5, 6, 7, 8].every((i) => cell(i).dataset.mark === '')).toBe(true);
-    expect(score('aka')).toBe('1');
+    expect(score('aka')).toBe('01');
     expect(status()).toContain('KURO');
     play(4);
     expect(cell(4).dataset.mark).toBe('KURO');
@@ -85,9 +85,9 @@ describe('ISSEN tic-tac-toe', () => {
     play(0, 3, 1, 4, 8, 5);
     settle();
     expect(status()).toContain('KURO WINS');
-    expect(score('kuro')).toBe('1');
+    expect(score('kuro')).toBe('01');
     fireEvent.click(screen.getByTestId('reset-score'));
-    expect(score('kuro')).toBe('0');
+    expect(score('kuro')).toBe('00');
   });
 
   it('plays from the keyboard: 1-9 strike, N new game', () => {

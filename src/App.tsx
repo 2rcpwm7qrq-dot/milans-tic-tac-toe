@@ -3,21 +3,26 @@ import { emptyBoard, evaluate, other, place, type Board, type Outcome, type Play
 import { InkDefs, Mark } from './components/Marks';
 import { Sliced } from './components/Sliced';
 import { Katana } from './components/Katana';
-import { setSoundEnabled, sfxDraw, sfxImpact, sfxPlace, sfxSlash } from './sound';
+import { setSoundEnabled, sfxDraw, sfxPlace, sfxSheath, sfxWin, unlockAudio } from './sound';
 
 type Phase = 'play' | 'hitstop' | 'slash' | 'impact' | 'result';
 type Frame = 'dark' | 'light' | 'red' | null;
 interface Scores { AKA: number; KURO: number; DRAW: number }
-interface Geo { x: number; y: number; angle: number; len: number; cellAngle: number }
+interface Geo { x: number; y: number; angle: number; len: number }
+interface Split { a: string; b: string; ta: string; tb: string; origin: string }
+interface Move { p: Player; i: number }
 
 const NAMES: Record<Player, { kanji: string; label: string; tag: string }> = {
-  AKA: { kanji: '赤', label: 'AKA', tag: 'PLAYER 1 · RED SUN' },
-  KURO: { kanji: '黒', label: 'KURO', tag: 'PLAYER 2 · BLACK CUT' },
+  AKA: { kanji: '赤', label: 'AKA', tag: 'P1 · RED' },
+  KURO: { kanji: '黒', label: 'KURO', tag: 'P2 · BLACK' },
 };
 
-const SCORE_KEY = 'issen.scores.v1';
-const PREF_KEY = 'issen.prefs.v1';
+const SCORE_KEY = 'ttt.scores.v1';
+const PREF_KEY = 'ttt.prefs.v1';
 const IMPACT: Frame[] = ['dark', 'light', 'dark', 'red'];
+const COLS = 'ABC';
+const coord = (i: number) => `${COLS[i % 3]}${Math.floor(i / 3) + 1}`;
+const pad = (n: number) => String(n).padStart(2, '0');
 
 /** ?slow=8 plays every effect 8x slower, to admire the cut frame by frame. */
 const SLOW = Math.min(20, Math.max(1, Number(new URLSearchParams(window.location.search).get('slow')) || 1));
@@ -59,6 +64,31 @@ const useReducedMotion = () => {
   return reduced;
 };
 
+/**
+ * Two half-planes on either side of the blade line, in the stage's own coordinates,
+ * plus where each half ends up: pushed apart along the cut, nudged off the line, tilted.
+ */
+function splitAlong(geo: Geo, box: DOMRect): Split {
+  const px = geo.x - box.left;
+  const py = geo.y - box.top;
+  const r = (geo.angle * Math.PI) / 180;
+  const dx = Math.cos(r), dy = Math.sin(r);
+  const nx = -dy, ny = dx;
+  const L = 5000;
+  const pt = (x: number, y: number) => `${(px + x).toFixed(1)}px ${(py + y).toFixed(1)}px`;
+  const half = (s: number) =>
+    `polygon(${pt(-dx * L, -dy * L)}, ${pt(dx * L, dy * L)}, ${pt(dx * L + s * nx * L, dy * L + s * ny * L)}, ${pt(-dx * L + s * nx * L, -dy * L + s * ny * L)})`;
+  const move = (along: number, off: number, rot: number) =>
+    `translate(${(dx * along + nx * off).toFixed(1)}px, ${(dy * along + ny * off).toFixed(1)}px) rotate(${rot}deg)`;
+  return {
+    a: half(-1),
+    b: half(1),
+    ta: move(-22, -7, -1.1),
+    tb: move(16, 9, 0.8),
+    origin: `${px.toFixed(1)}px ${py.toFixed(1)}px`,
+  };
+}
+
 export default function App() {
   const [board, setBoard] = useState<Board>(emptyBoard);
   const [starter, setStarter] = useState<Player>('AKA');
@@ -72,11 +102,14 @@ export default function App() {
   const [banner, setBanner] = useState(false);
   const [round, setRound] = useState(1);
   const [geo, setGeo] = useState<Geo | null>(null);
+  const [split, setSplit] = useState<Split | null>(null);
+  const [moves, setMoves] = useState<Move[]>([]);
 
   const reducedMotion = useReducedMotion();
   const calm = reducedMotion || prefs.calm;
 
   const cells = useRef<(HTMLButtonElement | null)[]>([]);
+  const wrap = useRef<HTMLDivElement | null>(null);
   const timers = useRef<number[]>([]);
   const newGameBtn = useRef<HTMLButtonElement | null>(null);
 
@@ -88,6 +121,16 @@ export default function App() {
     timers.current = [];
   };
   useEffect(() => clearTimers, []);
+
+  useEffect(() => {
+    const unlock = () => unlockAudio();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   useEffect(() => localStorage.setItem(SCORE_KEY, JSON.stringify(scores)), [scores]);
   useEffect(() => {
@@ -105,48 +148,54 @@ export default function App() {
     const cx = c.left + c.width / 2, cy = c.top + c.height / 2;
     const angle = (Math.atan2(cy - ay, cx - ax) * 180) / Math.PI;
     const len = Math.hypot(window.innerWidth, window.innerHeight) * 2.2;
-    return { x: (ax + cx) / 2, y: (ay + cy) / 2, angle, len, cellAngle: angle };
+    return { x: (ax + cx) / 2, y: (ay + cy) / 2, angle, len };
   }, []);
 
+  // Keep the blade line on the board if the window changes size after a win.
   useLayoutEffect(() => {
     if (!outcome.line) return;
-    const on = () => setGeo(measure(outcome.line));
-    window.addEventListener('resize', on);
-    window.addEventListener('scroll', on, { passive: true });
-    return () => {
-      window.removeEventListener('resize', on);
-      window.removeEventListener('scroll', on);
+    const on = () => {
+      const g = measure(outcome.line);
+      setGeo(g);
+      setSplit((s) => (s && g && wrap.current ? splitAlong(g, wrap.current.getBoundingClientRect()) : s));
     };
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
   }, [outcome.line, measure]);
+
+  const cutScreen = (g: Geo | null) => {
+    if (g && wrap.current) setSplit(splitAlong(g, wrap.current.getBoundingClientRect()));
+  };
 
   const finishWin = (o: Outcome) => {
     if (calm) {
       setGeo(measure(o.line));
-      sfxSlash();
+      sfxWin();
       setPhase('result');
       later(500, () => setBanner(true));
       return;
     }
-    // 1. hit-stop: the world freezes for a beat
+    // 1. hit-stop: the world freezes for a beat (the sound clip is timed to this whole sequence)
+    sfxWin(SLOW);
     setPhase('hitstop');
+    let g: Geo | null = null;
     later(110, () => {
       // 2. the blade crosses the screen along the winning line
-      setGeo(measure(o.line));
+      g = measure(o.line);
+      setGeo(g);
       setPhase('slash');
-      sfxSlash();
     });
     later(110 + 190, () => {
-      // 3. impact frames
+      // 3. the screen falls apart along the cut, under a burst of impact frames
+      cutScreen(g);
       setPhase('impact');
-      sfxImpact();
       IMPACT.forEach((f, k) => later(k * 85, () => setFrame(f)));
       later(IMPACT.length * 85, () => {
         setFrame(null);
-        // 4. the cut marks fall apart, then the verdict
         setPhase('result');
       });
     });
-    later(110 + 190 + IMPACT.length * 85 + 650, () => setBanner(true));
+    later(110 + 190 + IMPACT.length * 85 + 750, () => setBanner(true));
   };
 
   const strike = (i: number) => {
@@ -154,8 +203,9 @@ export default function App() {
     const next = place(board, i, turn);
     if (next === board) return;
     setBoard(next);
+    setMoves((m) => [...m, { p: turn, i }]);
     setHit({ i, n: Date.now() });
-    sfxPlace(turn === 'AKA' ? 1 : 0.8);
+    sfxPlace(turn);
     const o = evaluate(next);
     if (o.winner) {
       setOutcome(o);
@@ -176,15 +226,18 @@ export default function App() {
 
   const newGame = () => {
     clearTimers();
+    if (moves.length) sfxSheath();
     const nextStarter = other(starter);
     setStarter(nextStarter);
     setTurn(nextStarter);
     setBoard(emptyBoard());
+    setMoves([]);
     setOutcome({ winner: null, line: null, draw: false });
     setPhase('play');
     setFrame(null);
     setBanner(false);
     setGeo(null);
+    setSplit(null);
     setHit(null);
     setRound((r) => r + 1);
     requestAnimationFrame(() => cells.current[4]?.focus({ preventScroll: true }));
@@ -223,138 +276,183 @@ export default function App() {
 
   const winner = outcome.winner;
   const status = winner
-    ? `${NAMES[winner].label} WINS THE DUEL`
+    ? `${NAMES[winner].label} WINS — ONE CUT`
     : outcome.draw
-      ? 'DRAW · BLADES SHEATHED'
-      : `${NAMES[turn].label} — STRIKE`;
+      ? 'DRAW — BLADES SHEATHED'
+      : `${NAMES[turn].label} TO STRIKE`;
+  const last = moves[moves.length - 1];
+  const showSlash = geo && (phase === 'slash' || phase === 'impact' || phase === 'result') && winner;
+  const cutAngle = geo?.angle ?? 0;
 
-  const stageClass = [
-    'stage',
+  const wrapClass = [
+    'stage-wrap',
     phase === 'hitstop' ? 'is-hitstop' : '',
     phase === 'impact' && !calm ? 'is-shaking' : '',
     frame ? `frame-${frame}` : '',
   ].join(' ');
 
-  const showSlash = geo && (phase === 'slash' || phase === 'impact' || phase === 'result') && winner;
-
-  return (
-    <div className={`app turn-${turn.toLowerCase()} ${calm ? 'calm' : ''}`}>
-      <InkDefs />
-      <div className="grain" aria-hidden="true" />
-      <div className="watermark" aria-hidden="true">斬</div>
-      <div className="vertical left" aria-hidden="true">一閃 · 三目並べ · 武士道</div>
-      <div className="vertical right" aria-hidden="true">ONE CUT · ONE VICTOR</div>
-
-      <main className={stageClass}>
-        <header className="title">
-          <div className="sun-disc" aria-hidden="true" />
-          <h1 className="visually-hidden">Issen — Samurai Tic-Tac-Toe</h1>
-          <Sliced text="ISSEN" className="logo" shift={0.11} tilt={14} />
-          <p className="subtitle">
-            <span className="kanji">一閃</span>
-            <span>SAMURAI TIC · TAC · TOE</span>
-          </p>
+  /** The whole page. Drawn twice after a win: once per half of the cut screen. */
+  const stage = (ghost: boolean) => {
+    const tid = (id: string) => (ghost ? undefined : id);
+    return (
+      <>
+        <header className="topbar micro">
+          <span>Nº {pad(round)} <b className="kanji">三目並べ</b></span>
+          <span className="dot" aria-hidden="true" />
+          <button className="toggle sound" onClick={() => setPrefs((p) => ({ ...p, sound: !p.sound }))} aria-pressed={prefs.sound} tabIndex={ghost ? -1 : undefined} title="Sound (M)">
+            <i className={`bars ${prefs.sound ? 'on' : ''}`} aria-hidden="true"><b /><b /><b /></i>
+            SOUND {prefs.sound ? 'ON' : 'OFF'}
+          </button>
         </header>
 
-        <section className="scores" aria-label="Scoreboard">
+        <div className="title">
+          {!ghost && <h1 className="visually-hidden">Tic Tac Toe</h1>}
+          <Sliced text="TIC TAC TOE" className="logo" shift={0.09} tilt={13} />
+          <p className="caption micro">
+            <span>TWO BLADES</span><i aria-hidden="true">/</i><span>NINE SQUARES</span><i aria-hidden="true">/</i><span>ONE CUT</span>
+          </p>
+        </div>
+
+        <section className="scores" aria-label={ghost ? undefined : 'Scoreboard'}>
           {(['AKA', 'DRAW', 'KURO'] as const).map((k) => {
             const isPlayer = k !== 'DRAW';
             const active = isPlayer && phase === 'play' && turn === k;
             const won = isPlayer && winner === k;
             return (
-              <div key={k} className={`plaque ${k.toLowerCase()} ${active ? 'active' : ''} ${won ? 'won' : ''}`}>
-                <div className="plaque-head">
-                  {isPlayer ? (
-                    <span className="plaque-mark"><Mark player={k} animate={false} /></span>
-                  ) : (
-                    <span className="plaque-kanji" aria-hidden="true">分</span>
-                  )}
-                  <span className="plaque-name">{isPlayer ? NAMES[k].label : 'DRAWS'}</span>
-                </div>
-                <span className="plaque-score" data-testid={`score-${k.toLowerCase()}`}>{scores[k]}</span>
-                <span className="plaque-tag">{isPlayer ? NAMES[k].tag : 'NO VICTOR'}</span>
+              <div key={k} className={`score ${k.toLowerCase()} ${active ? 'active' : ''} ${won ? 'won' : ''}`}>
+                <span className="score-label">
+                  {isPlayer ? <span className="score-mark"><Mark player={k} animate={false} /></span> : <b className="kanji">分</b>}
+                  {isPlayer ? `${NAMES[k].label} ${NAMES[k].kanji}` : 'DRAWS'}
+                </span>
+                <span className="score-num" data-testid={tid(`score-${k.toLowerCase()}`)}>{pad(scores[k])}</span>
+                <span className="micro">{isPlayer ? NAMES[k].tag : 'NO VICTOR'}</span>
               </div>
             );
           })}
         </section>
 
-        <p className={`status ${winner ? 'won' : ''} ${outcome.draw ? 'drawn' : ''}`} role="status" aria-live="polite" data-testid="status">
-          <span className="status-round">ROUND {String(round).padStart(2, '0')}</span>
+        <p className={`status ${winner ? 'won' : ''}`} role={ghost ? undefined : 'status'} aria-live={ghost ? undefined : 'polite'} data-testid={tid('status')}>
           <span className="status-text" key={status}>{status}</span>
+          <span className="micro status-meta">MOVE {pad(moves.length)}/09{last ? ` · LAST ${coord(last.i)}` : ''}</span>
         </p>
 
-        <div className={`board-wrap ${winner && phase === 'result' ? 'is-cut' : ''}`}>
-          <div className="board" role="grid" aria-label="Board, 3 by 3">
-            {[0, 1, 2].map((r) => (
-              <div role="row" key={r} className="row">
-                {[0, 1, 2].map((c) => {
-                  const i = r * 3 + c;
-                  const v = board[i];
-                  const inLine = !!outcome.line?.includes(i);
-                  const cut = inLine && winner && phase === 'result';
-                  const struck = hit?.i === i;
-                  return (
-                    <div role="gridcell" key={c} className="gridcell">
-                      <button
-                        ref={(el) => (cells.current[i] = el)}
-                        className={`cell ${v ? 'taken' : ''} ${inLine ? 'in-line' : ''} ${cut ? 'cut' : ''}`}
-                        data-testid={`cell-${i}`}
-                        data-mark={v ?? ''}
-                        aria-label={`Row ${r + 1}, column ${c + 1}: ${v ? NAMES[v].label : 'empty'}`}
-                        aria-disabled={!!v || phase !== 'play'}
-                        tabIndex={i === 4 ? 0 : -1}
-                        onClick={() => strike(i)}
-                        onKeyDown={(e) => onCellKey(e, i)}
-                        style={{ '--cut': `${geo?.cellAngle ?? 0}deg` } as CSSProperties}
-                      >
-                        <span className="cell-num" aria-hidden="true">{i + 1}</span>
-                        {v && !cut && <Mark player={v} key={`${round}-${i}`} />}
-                        {v && cut && (
-                          <span className="halves" aria-hidden="true">
-                            <span className="half one"><span className="unrot"><Mark player={v} animate={false} /></span></span>
-                            <span className="half two"><span className="unrot"><Mark player={v} animate={false} /></span></span>
-                          </span>
-                        )}
-                        {struck && !calm && (
-                          <span className="splat" key={hit.n} aria-hidden="true">
-                            {Array.from({ length: 7 }, (_, k) => (
-                              <i key={k} style={{ '--r': `${(k * 360) / 7 + (hit.n % 40)}deg`, '--d': `${34 + ((hit.n >> k) % 24)}px` } as CSSProperties} />
-                            ))}
-                          </span>
-                        )}
-                        {struck && !calm && <span className="flash" key={`f${hit.n}`} aria-hidden="true" />}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
+        <div className={`board-frame ${winner && phase === 'result' ? 'is-cut' : ''}`}>
+          <div className="axis cols micro" aria-hidden="true">{[...COLS].map((c) => <span key={c}>{c}</span>)}</div>
+          <div className="axis rows micro" aria-hidden="true">{[1, 2, 3].map((r) => <span key={r}>{r}</span>)}</div>
+          <span className="crop tl" aria-hidden="true" /><span className="crop tr" aria-hidden="true" />
+          <span className="crop bl" aria-hidden="true" /><span className="crop br" aria-hidden="true" />
+          <div className="board-wrap">
+            <div className="board" role={ghost ? undefined : 'grid'} aria-label={ghost ? undefined : 'Board, 3 by 3'}>
+              {[0, 1, 2].map((r) => (
+                <div role={ghost ? undefined : 'row'} key={r} className="row">
+                  {[0, 1, 2].map((c) => {
+                    const i = r * 3 + c;
+                    const v = board[i];
+                    const inLine = !!outcome.line?.includes(i);
+                    const cut = inLine && winner && phase === 'result';
+                    const struck = hit?.i === i;
+                    return (
+                      <div role={ghost ? undefined : 'gridcell'} key={c} className="gridcell">
+                        <button
+                          ref={ghost ? undefined : (el) => (cells.current[i] = el)}
+                          className={`cell ${v ? 'taken' : ''} ${inLine ? 'in-line' : ''} ${cut ? 'cut' : ''}`}
+                          data-testid={tid(`cell-${i}`)}
+                          data-mark={v ?? ''}
+                          aria-label={`${coord(i)}: ${v ? NAMES[v].label : 'empty'}`}
+                          aria-disabled={!!v || phase !== 'play'}
+                          tabIndex={ghost ? -1 : i === 4 ? 0 : -1}
+                          onClick={() => strike(i)}
+                          onKeyDown={(e) => onCellKey(e, i)}
+                          style={{ '--cut': `${cutAngle}deg` } as CSSProperties}
+                        >
+                          <span className="cell-id" aria-hidden="true">{coord(i)}</span>
+                          {v && !cut && <Mark player={v} key={`${round}-${i}`} />}
+                          {v && cut && (
+                            <span className="halves" aria-hidden="true">
+                              <span className="half-mark one"><span className="unrot"><Mark player={v} animate={false} /></span></span>
+                              <span className="half-mark two"><span className="unrot"><Mark player={v} animate={false} /></span></span>
+                            </span>
+                          )}
+                          {struck && !calm && (
+                            <span className="splat" key={hit.n} aria-hidden="true">
+                              {Array.from({ length: 7 }, (_, k) => (
+                                <i key={k} style={{ '--r': `${(k * 360) / 7 + (hit.n % 40)}deg`, '--d': `${34 + ((hit.n >> k) % 24)}px` } as CSSProperties} />
+                              ))}
+                            </span>
+                          )}
+                          {struck && !calm && <span className="flash" key={`f${hit.n}`} aria-hidden="true" />}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="board-notes micro" aria-hidden="true">
+            <span>FIG. 01 — THE FIELD, 3 × 3</span>
+            <span>8 LINES TO WIN</span>
           </div>
         </div>
 
+        <ol className="log micro" aria-label={ghost ? undefined : 'Moves'}>
+          <li className="log-head">LOG</li>
+          {moves.length === 0 && <li className="log-empty">— AWAITING FIRST STRIKE</li>}
+          {moves.map((m, k) => (
+            <li key={k} className={m.p.toLowerCase()}>{pad(k + 1)} {m.p} {coord(m.i)}</li>
+          ))}
+        </ol>
+
         <div className="controls">
-          <button className="btn primary" onClick={newGame} data-testid="new-game">
-            <span className="btn-kanji" aria-hidden="true">新</span> NEW GAME
+          <button className="btn primary" onClick={newGame} data-testid={tid('new-game')} tabIndex={ghost ? -1 : undefined}>
+            <b className="kanji" aria-hidden="true">新</b> NEW GAME
           </button>
-          <button className="btn ghost" onClick={resetScores} data-testid="reset-score">RESET SCORE</button>
+          <button className="btn ghost-btn" onClick={resetScores} data-testid={tid('reset-score')} tabIndex={ghost ? -1 : undefined}>RESET SCORE</button>
         </div>
 
-        <footer className="foot">
-          <button className="toggle" onClick={() => setPrefs((p) => ({ ...p, sound: !p.sound }))} aria-pressed={prefs.sound}>
-            SOUND {prefs.sound ? 'ON' : 'OFF'}
-          </button>
+        <footer className="foot micro">
           <button
             className="toggle"
             onClick={() => setPrefs((p) => ({ ...p, calm: !p.calm }))}
             aria-pressed={!calm}
             disabled={reducedMotion}
+            tabIndex={ghost ? -1 : undefined}
             title={reducedMotion ? 'Your system asks for reduced motion' : 'Turn the flashing impact frames on or off'}
           >
             IMPACT FX {calm ? 'CALM' : 'FULL'}
           </button>
-          <span className="keys">1–9 STRIKE · N NEW GAME · M SOUND</span>
+          <span className="keys">KEYS 1–9 · N · M</span>
+          <span className="coords">35.0116°N · 135.7681°E</span>
+          <span className="credit">SFX CC0 · © 2026 MILAN ATMOREDJO — V2</span>
         </footer>
-      </main>
+      </>
+    );
+  };
+
+  return (
+    <div className={`app turn-${turn.toLowerCase()} ${calm ? 'calm' : ''}`}>
+      <InkDefs />
+      <div className="grain" aria-hidden="true" />
+      <div className="rule left" aria-hidden="true"><span className="kanji">三目並べ</span><span className="micro">— 01</span></div>
+      <div className="rule right micro" aria-hidden="true">ONE CUT · ONE VICTOR · FIG. 01</div>
+
+      <div className={wrapClass} ref={wrap}>
+        <main
+          className={`stage ${split ? 'cut-half half-a' : ''}`}
+          style={split ? ({ clipPath: split.a, '--t': split.ta, transformOrigin: split.origin } as CSSProperties) : undefined}
+        >
+          {stage(false)}
+        </main>
+        {split && (
+          <div
+            className="stage cut-half half-b ghost"
+            aria-hidden="true"
+            style={{ clipPath: split.b, '--t': split.tb, transformOrigin: split.origin } as CSSProperties}
+          >
+            {stage(true)}
+          </div>
+        )}
+      </div>
 
       {/* The win: a katana crosses the whole screen along the winning line */}
       {showSlash && (
@@ -396,20 +494,23 @@ export default function App() {
             aria-labelledby="verdict"
             data-testid="banner"
           >
+            <div className="banner-top micro" aria-hidden="true">
+              <span>ROUND {pad(round)}</span>
+              <span>{moves.length} MOVES</span>
+              <span>{winner && outcome.line ? `LINE ${outcome.line.map(coord).join('–')}` : 'BOARD FULL'}</span>
+            </div>
             <div className="banner-kanji" aria-hidden="true">{winner ? '勝' : '引分'}</div>
             {winner ? (
               <>
-                <p className="banner-pre">THE DUEL IS DECIDED</p>
                 <div className="banner-mark"><Mark player={winner} animate={false} /></div>
                 <h2 id="verdict" className="verdict">
-                  <Sliced text={NAMES[winner].label} className="verdict-name" shift={0.07} tilt={10} />
+                  <Sliced text={NAMES[winner].label} className="verdict-name" shift={0.08} tilt={11} />
                   <span className="verdict-word">WINS</span>
                 </h2>
-                <p className="banner-sub">ONE CUT. ONE VICTOR. {NAMES[winner].kanji}</p>
+                <p className="banner-sub micro">THE DUEL IS DECIDED · {NAMES[winner].kanji}</p>
               </>
             ) : (
               <>
-                <p className="banner-pre">NO BLOOD SPILLED</p>
                 <div className="sheathed" aria-hidden="true">
                   <span className="sheath a" />
                   <span className="sheath b" />
@@ -417,14 +518,14 @@ export default function App() {
                 <h2 id="verdict" className="verdict">
                   <Sliced text="DRAW" className="verdict-name" shift={0.05} tilt={6} />
                 </h2>
-                <p className="banner-sub">BLADES SHEATHED. HONOUR INTACT.</p>
+                <p className="banner-sub micro">BLADES SHEATHED · NO BLOOD SPILLED</p>
               </>
             )}
             <div className="banner-actions">
               <button ref={newGameBtn} className="btn primary" onClick={newGame} data-testid="banner-new-game">
-                <span className="btn-kanji" aria-hidden="true">新</span> NEW GAME
+                <b className="kanji" aria-hidden="true">新</b> NEW GAME
               </button>
-              <button className="btn ghost" onClick={() => setBanner(false)}>VIEW BOARD</button>
+              <button className="btn ghost-btn" onClick={() => setBanner(false)}>VIEW BOARD</button>
             </div>
           </section>
         </div>

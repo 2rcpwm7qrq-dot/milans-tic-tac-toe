@@ -1,114 +1,75 @@
-// Tiny synthesized sound kit (Web Audio). No audio files, nothing loads until the first strike.
+// Sound effects: short CC0 clips (SFX Kit by Wyzowl), mixed and trimmed for this game.
+// The files are fetched as soon as the page loads, but nothing is decoded or played
+// until the first tap or key press, as browsers require.
+const FILES = {
+  tapa: '/sfx/tapa.mp3', // AKA strike: knuckle on wood
+  tapk: '/sfx/tapk.mp3', // KURO strike: blade tick
+  win: '/sfx/win.mp3', // koiguchi click, slash whoosh, steel + heavy hit, timed to the win sequence
+  draw: '/sfx/draw.mp3', // big drum
+  sheath: '/sfx/sheath.mp3', // blade slides home, tsuba click
+} as const;
+type Name = keyof typeof FILES;
+
 let ctx: AudioContext | null = null;
 let enabled = true;
+const raw: Partial<Record<Name, Promise<ArrayBuffer>>> = {};
+const buffers: Partial<Record<Name, AudioBuffer>> = {};
+let decoding: Promise<void> | null = null;
+
+if (typeof window !== 'undefined' && /^https?:/.test(window.location.protocol) && typeof fetch === 'function') {
+  for (const [name, url] of Object.entries(FILES) as [Name, string][]) {
+    raw[name] = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)));
+    raw[name]!.catch(() => undefined);
+  }
+}
 
 export const setSoundEnabled = (on: boolean) => {
   enabled = on;
 };
 
-function audio(): AudioContext | null {
-  if (!enabled) return null;
+/** Call from a user gesture: creates the audio context and decodes the clips once. */
+export function unlockAudio() {
+  if (!enabled) return;
   if (!ctx) {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return null;
-    ctx = new AC();
+    if (!AC) return;
+    try {
+      ctx = new AC();
+    } catch {
+      return;
+    }
   }
   if (ctx.state === 'suspended') void ctx.resume();
-  return ctx;
-}
-
-function noise(c: AudioContext, seconds: number): AudioBufferSourceNode {
-  const buf = c.createBuffer(1, Math.ceil(c.sampleRate * seconds), c.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const src = c.createBufferSource();
-  src.buffer = buf;
-  return src;
-}
-
-function env(c: AudioContext, peak: number, attack: number, decay: number, at = c.currentTime): GainNode {
-  const g = c.createGain();
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.exponentialRampToValueAtTime(peak, at + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + attack + decay);
-  g.connect(c.destination);
-  return g;
-}
-
-/** Short wooden "thock" for placing a mark. */
-export function sfxPlace(pitch = 1) {
-  const c = audio();
-  if (!c) return;
-  const t = c.currentTime;
-  const o = c.createOscillator();
-  o.type = 'sine';
-  o.frequency.setValueAtTime(220 * pitch, t);
-  o.frequency.exponentialRampToValueAtTime(70 * pitch, t + 0.12);
-  o.connect(env(c, 0.5, 0.004, 0.16, t));
-  const n = noise(c, 0.08);
-  const f = c.createBiquadFilter();
-  f.type = 'bandpass';
-  f.frequency.value = 1800 * pitch;
-  n.connect(f).connect(env(c, 0.25, 0.002, 0.05, t));
-  o.start(t);
-  o.stop(t + 0.2);
-  n.start(t);
-}
-
-/** Metallic blade "shing" with an airy sweep. */
-export function sfxSlash() {
-  const c = audio();
-  if (!c) return;
-  const t = c.currentTime;
-  const n = noise(c, 0.35);
-  const f = c.createBiquadFilter();
-  f.type = 'bandpass';
-  f.Q.value = 2;
-  f.frequency.setValueAtTime(600, t);
-  f.frequency.exponentialRampToValueAtTime(9000, t + 0.18);
-  n.connect(f).connect(env(c, 0.55, 0.01, 0.22, t));
-  n.start(t);
-  for (const [freq, gain] of [[2637, 0.12], [3951, 0.08], [5274, 0.05]] as const) {
-    const o = c.createOscillator();
-    o.type = 'triangle';
-    o.frequency.value = freq;
-    o.connect(env(c, gain, 0.005, 0.9, t + 0.05));
-    o.start(t + 0.05);
-    o.stop(t + 1);
+  if (!decoding) {
+    const c = ctx;
+    decoding = Promise.all(
+      (Object.keys(raw) as Name[]).map(async (name) => {
+        try {
+          const data = await raw[name]!;
+          buffers[name] = await c.decodeAudioData(data.slice(0));
+        } catch { /* a missing clip just stays silent */ }
+      }),
+    ).then(() => undefined);
   }
 }
 
-/** Heavy impact boom for the impact frame. */
-export function sfxImpact() {
-  const c = audio();
-  if (!c) return;
-  const t = c.currentTime;
-  const o = c.createOscillator();
-  o.type = 'sine';
-  o.frequency.setValueAtTime(140, t);
-  o.frequency.exponentialRampToValueAtTime(38, t + 0.5);
-  o.connect(env(c, 0.9, 0.005, 0.6, t));
-  o.start(t);
-  o.stop(t + 0.7);
-  const n = noise(c, 0.3);
-  const f = c.createBiquadFilter();
-  f.type = 'lowpass';
-  f.frequency.value = 900;
-  n.connect(f).connect(env(c, 0.6, 0.003, 0.25, t));
-  n.start(t);
+function play(name: Name, gain = 1, rate = 1) {
+  if (!enabled) return;
+  unlockAudio();
+  const b = buffers[name];
+  if (!ctx || !b) return;
+  const src = ctx.createBufferSource();
+  src.buffer = b;
+  src.playbackRate.value = rate;
+  const g = ctx.createGain();
+  g.gain.value = gain;
+  src.connect(g).connect(ctx.destination);
+  src.start();
 }
 
-/** Soft low gong for a draw. */
-export function sfxDraw() {
-  const c = audio();
-  if (!c) return;
-  const t = c.currentTime;
-  for (const [freq, gain] of [[110, 0.35], [165, 0.15], [262, 0.06]] as const) {
-    const o = c.createOscillator();
-    o.type = 'sine';
-    o.frequency.value = freq;
-    o.connect(env(c, gain, 0.02, 1.6, t));
-    o.start(t);
-    o.stop(t + 1.8);
-  }
-}
+const wobble = () => 0.94 + Math.random() * 0.12;
+
+export const sfxPlace = (player: 'AKA' | 'KURO') => play(player === 'AKA' ? 'tapa' : 'tapk', 0.75, wobble());
+export const sfxWin = (slow = 1) => play('win', 1, 1 / slow);
+export const sfxDraw = () => play('draw', 0.85);
+export const sfxSheath = () => play('sheath', 0.7);
