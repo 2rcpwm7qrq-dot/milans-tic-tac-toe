@@ -1,3 +1,4 @@
+// Tic Tac Toe title effect: the word drawn twice and offset along a cut.
 import type { CSSProperties } from 'react';
 
 /**

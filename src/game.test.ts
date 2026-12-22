@@ -1,3 +1,4 @@
+// Rules tests for Tic Tac Toe: every winning line, draws, and illegal moves.
 import { describe, expect, it } from 'vitest';
 import { LINES, emptyBoard, evaluate, place } from './game';
 

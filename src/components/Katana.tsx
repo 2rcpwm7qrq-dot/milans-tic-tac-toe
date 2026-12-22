@@ -1,4 +1,4 @@
-/** A katana silhouette, tip pointing right. Drawn for the win slash. */
+/** The blade that crosses the screen on a Tic Tac Toe win, tip pointing right. */
 export function Katana() {
   return (
     <svg className="katana" viewBox="0 0 640 48" aria-hidden="true">

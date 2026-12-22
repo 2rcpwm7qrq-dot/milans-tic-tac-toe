@@ -1,3 +1,4 @@
+/** Tic Tac Toe rules: the board, the eight winning lines, and who won. AKA is player 1 (red), KURO is player 2 (black). */
 export type Player = 'AKA' | 'KURO';
 export type Cell = Player | null;
 export type Board = Cell[];
